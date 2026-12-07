@@ -296,8 +296,8 @@ is suppressed by returning no presentation options.
 **2. A public ingress any script or app can post to.** Two equivalent entry points:
 
 ```bash
-# URL scheme
-open "isle://notify?title=Build%20finished&body=42%20tests%20passed&app=Xcode&symbol=hammer.fill&accent=%2333B86B"
+# URL scheme (-g keeps Isle in the background so your window keeps focus)
+open -g "isle://notify?title=Build%20finished&body=42%20tests%20passed&app=Xcode&symbol=hammer.fill&accent=%2333B86B"
 ```
 
 ```bash
