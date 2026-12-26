@@ -161,6 +161,9 @@ final class NotchViewModel: ObservableObject {
     private var isSwappingNotification = false
     /// While others are waiting, a card stays this long once readable, not the full duration.
     private static let backlogDwell: TimeInterval = 2.0
+    /// An important card waits for the user, but not forever: if it is still up after
+    /// this long, nobody is coming, and it shouldn't hold back the cards behind it.
+    private static let priorityTimeout: TimeInterval = 60
     private var ticker: Timer?
 
     private let preferences: Preferences
@@ -680,17 +683,22 @@ final class NotchViewModel: ObservableObject {
 
     /// (Re)arms the timer that ends the current card. With others waiting, it ends
     /// `backlogDwell` after its text appeared; the last one gets its full duration;
-    /// an important one waits for the user.
+    /// an important one waits for the user, up to `priorityTimeout`.
     private func scheduleNotificationDismissal() {
         notificationDismissal?.cancel()
         notificationDismissal = nil
         guard let current = currentNotification, let textAt = currentTextAt,
-              !dripIsClosing, !isSwappingNotification,
-              current.priority != .high
+              !dripIsClosing, !isSwappingNotification
         else { return }
 
-        let full = current.duration ?? preferences.notificationDuration
-        let dwell = pendingNotifications.isEmpty ? full : min(full, Self.backlogDwell)
+        let dwell: TimeInterval
+        if current.priority == .high {
+            // Never cut short by cards waiting behind it.
+            dwell = current.duration ?? Self.priorityTimeout
+        } else {
+            let full = current.duration ?? preferences.notificationDuration
+            dwell = pendingNotifications.isEmpty ? full : min(full, Self.backlogDwell)
+        }
         let delay = max(0, textAt.addingTimeInterval(dwell).timeIntervalSinceNow)
         let id = current.id
 

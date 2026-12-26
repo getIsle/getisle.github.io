@@ -351,8 +351,8 @@ to one showing or waiting (same `app`, `title` and `body`) is counted on it as "
 instead of being shown again; cards with different text are always shown separately.
 
 **`priority=high`** (also a `"priority": "high"` key in the distributed notification)
-puts the card ahead of ordinary ones and keeps it on screen until it is clicked or
-swiped away.
+puts the card ahead of ordinary ones, pulses a glow in its accent colour, and keeps it
+on screen until it is clicked or swiped away, or for at most 1 minute.
 
 ---
 
