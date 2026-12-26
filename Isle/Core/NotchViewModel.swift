@@ -15,6 +15,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import os
 
 @MainActor
 final class NotchViewModel: ObservableObject {
@@ -167,6 +168,7 @@ final class NotchViewModel: ObservableObject {
     private var ticker: Timer?
 
     private let preferences: Preferences
+    private let log = Logger(subsystem: "com.isle.Isle", category: "Cards")
 
     /// Installed by `MediaService` once a working backend is found. Nil means the
     /// transport buttons are inert and should render disabled.
@@ -673,6 +675,13 @@ final class NotchViewModel: ObservableObject {
 
         let next = pendingNotifications.removeFirst()
         currentNotification = next
+        // An important card may have jumped ahead while the drop was on its way:
+        // the drop is this card's icon, so it must be this card's.
+        if bud != nil {
+            bud?.symbolName = next.symbolName
+            bud?.tint = next.accent
+            bud?.image = next.image
+        }
         dripWidth = Self.dripBead
         recomputePresentation()
         openDrip(for: next.id)
@@ -721,6 +730,7 @@ final class NotchViewModel: ObservableObject {
         else { return }
 
         let next = pendingNotifications.removeFirst()
+        log.info("Card ending: \(current.title, privacy: .public) (next waiting)")
         isSwappingNotification = true
         dripTextVisible = false
 
@@ -741,6 +751,7 @@ final class NotchViewModel: ObservableObject {
             self.afterDelay(0.15, for: next.id) { [weak self] in
                 guard let self, !self.dripIsClosing else { return }
                 self.dripTextVisible = true
+                self.log.info("Card shown (swapped in): \(next.title, privacy: .public)")
             }
             self.scheduleNotificationDismissal()
         }
@@ -760,6 +771,7 @@ final class NotchViewModel: ObservableObject {
         afterDelay(0.72, for: id) { [weak self] in
             guard let self, !self.dripIsClosing else { return }
             self.dripTextVisible = true
+            self.log.info("Card shown: \(self.currentNotification?.title ?? "", privacy: .public)")
         }
     }
 
@@ -768,6 +780,7 @@ final class NotchViewModel: ObservableObject {
     private func closeDrip(for id: NotchNotification.ID, then finish: @escaping () -> Void) {
         guard !dripIsClosing else { return }
         dripIsClosing = true
+        log.info("Card ending: \(self.currentNotification?.title ?? "", privacy: .public) (closing)")
         let iconTime = bud == nil ? 0 : LiquidBudLayer.mergeDuration * 0.4
         mergeBud()
         afterDelay(iconTime, for: id) { [weak self] in self?.dripTextVisible = false }
