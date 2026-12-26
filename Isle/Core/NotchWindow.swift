@@ -31,6 +31,10 @@ final class NotchWindow: NSPanel {
         )
 
         isFloatingPanel = true
+        // Clicking a card or a button on the island must not take the keyboard from
+        // the app the user is typing in: only a view that needs typing (none, today)
+        // makes the panel key. Buttons still work through `acceptsFirstMouse`.
+        becomesKeyOnlyIfNeeded = true
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false

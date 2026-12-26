@@ -95,7 +95,7 @@ final class NotificationRelay: NSObject {
 
     /// Supported URLs — the scriptable surface of Isle:
     ///
-    ///   isle://notify?title=…&body=…&app=…&symbol=…&accent=%23FF8800&image=/path.png
+    ///   isle://notify?title=…&body=…&app=…&symbol=…&accent=%23FF8800&image=/path.png&priority=high
     ///   isle://hud?title=…&subtitle=…&symbol=…&accent=%23FF8800
     ///   isle://expand        — pin the island open
     ///   isle://collapse      — unpin and close it
@@ -120,7 +120,8 @@ final class NotificationRelay: NSObject {
                 appName: values["app"],
                 symbol: values["symbol"] ?? values["icon"],
                 accentHex: values["accent"],
-                imagePath: values["image"]
+                imagePath: values["image"],
+                priority: Self.priority(values["priority"])
             )
 
         case "hud", "peek":
@@ -198,7 +199,8 @@ final class NotificationRelay: NSObject {
             appName: string("app"),
             symbol: string("symbol") ?? string("icon"),
             accentHex: string("accent"),
-            imagePath: string("image")
+            imagePath: string("image"),
+            priority: Self.priority(string("priority"))
         )
     }
 
@@ -221,13 +223,23 @@ final class NotificationRelay: NSObject {
 
     // MARK: - Rendering
 
+    /// `priority=high` (or `important`, `1`, `true`): the card jumps the queue and
+    /// stays until clicked or swiped away. Anything else is an ordinary card.
+    private static func priority(_ value: String?) -> NotchNotification.Priority {
+        switch value?.lowercased() {
+        case "high", "important", "1", "true", "yes": return .high
+        default: return .normal
+        }
+    }
+
     private func present(
         title: String,
         body: String,
         appName: String?,
         symbol: String?,
         accentHex: String?,
-        imagePath: String?
+        imagePath: String?,
+        priority: NotchNotification.Priority = .normal
     ) {
         var image: NSImage?
         if let imagePath, !imagePath.isEmpty {
@@ -242,7 +254,8 @@ final class NotificationRelay: NSObject {
             appName: appName,
             symbolName: symbol?.isEmpty == false ? symbol! : "bell.fill",
             image: image,
-            accent: accent
+            accent: accent,
+            priority: priority
         )
 
         log.info("Presenting notch card: \(title, privacy: .public)")

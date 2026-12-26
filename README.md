@@ -293,7 +293,13 @@ Everything that genuinely is possible:
 `userNotificationCenter(_:willPresent:)`, rendered in the notch, and the system banner
 is suppressed by returning no presentation options.
 
-**2. A public ingress any script or app can post to.** Two equivalent entry points:
+**2. A public ingress any script or app can post to.** Three equivalent entry points:
+
+```bash
+# Command line (never touches focus; copy or symlink it onto your PATH)
+Packaging/isle-notify --title "Build finished" --body "42 tests passed" \
+    --app Xcode --symbol hammer.fill --accent "#33B86B" [--priority high]
+```
 
 ```bash
 # URL scheme (-g keeps Isle in the background so your window keeps focus)
@@ -331,12 +337,22 @@ not write. Those would have to opt in, and they will not.
 
 | URL | Effect |
 |---|---|
-| `isle://notify?title=…&body=…&app=…&symbol=…&accent=%23RRGGBB&image=/path.png` | Notification card |
+| `isle://notify?title=…&body=…&app=…&symbol=…&accent=%23RRGGBB&image=/path.png&priority=high` | Notification card |
 | `isle://hud?title=…&subtitle=…&symbol=…&duration=3&accent=%23RRGGBB` | Transient peek HUD |
 | `isle://expand` / `isle://collapse` / `isle://toggle` | Pin, unpin, flip |
 | `isle://demo` / `isle://demo?clear=1` | Fill every widget with sample data, then clear it |
 
 `symbol` is any SF Symbol name. `image` is a file path and overrides `symbol`.
+
+**When several cards arrive together**, none are dropped. The first drops out of the
+island as usual; the rest swap into its place, each readable for 2 s while others are
+waiting, and the last one stays for the full notification duration. A card identical
+to one showing or waiting (same `app`, `title` and `body`) is counted on it as "×N"
+instead of being shown again; cards with different text are always shown separately.
+
+**`priority=high`** (also a `"priority": "high"` key in the distributed notification)
+puts the card ahead of ordinary ones and keeps it on screen until it is clicked or
+swiped away.
 
 ---
 

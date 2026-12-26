@@ -239,6 +239,14 @@ struct NotchNotification: Identifiable, Equatable {
     /// A song change. They come round every few minutes, so no side drop, and only the
     /// newest one waiting is worth showing.
     var isTrackChange: Bool
+    /// `.high` cards jump the queue and stay until clicked or swiped away.
+    var priority: Priority
+    /// How many identical cards this one stands for; shown as "×N" above 1.
+    var repeatCount: Int
+
+    enum Priority: Equatable {
+        case normal, high
+    }
 
     init(
         id: UUID = UUID(),
@@ -250,7 +258,9 @@ struct NotchNotification: Identifiable, Equatable {
         accent: Color = .white,
         date: Date = Date(),
         duration: Double? = nil,
-        isTrackChange: Bool = false
+        isTrackChange: Bool = false,
+        priority: Priority = .normal,
+        repeatCount: Int = 1
     ) {
         self.id = id
         self.title = title
@@ -262,6 +272,18 @@ struct NotchNotification: Identifiable, Equatable {
         self.date = date
         self.duration = duration
         self.isTrackChange = isTrackChange
+        self.priority = priority
+        self.repeatCount = repeatCount
+    }
+
+    /// Same sender and the same words: a repeat, so it is counted rather than shown again.
+    /// Anything that differs in text is a separate card, so nothing gets hidden by a merge.
+    func isRepeat(of other: NotchNotification) -> Bool {
+        !isTrackChange && !other.isTrackChange
+            && appName == other.appName
+            && title == other.title
+            && body == other.body
+            && priority == other.priority
     }
 
     static func == (lhs: NotchNotification, rhs: NotchNotification) -> Bool { lhs.id == rhs.id }

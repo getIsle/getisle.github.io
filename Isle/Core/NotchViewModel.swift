@@ -108,6 +108,8 @@ final class NotchViewModel: ObservableObject {
             dripWidth = 0
             dripTextVisible = false
             dripIsClosing = false
+            isSwappingNotification = false
+            currentTextAt = nil
         }
     }
 
@@ -153,6 +155,12 @@ final class NotchViewModel: ObservableObject {
     private var pendingArrival: (() -> Void)?
     private var budWork: [DispatchWorkItem] = []
     private var isNotificationArriving = false
+    /// When the current card's text became (or becomes) readable: its dwell counts from here.
+    private var currentTextAt: Date?
+    /// The text of one card is fading out for the next to take its place.
+    private var isSwappingNotification = false
+    /// While others are waiting, a card stays this long once readable, not the full duration.
+    private static let backlogDwell: TimeInterval = 2.0
     private var ticker: Timer?
 
     private let preferences: Preferences
@@ -257,7 +265,8 @@ final class NotchViewModel: ObservableObject {
         let body = (notification.body as NSString).size(
             withAttributes: [.font: NSFont.systemFont(ofSize: 12)]
         ).width
-        return min(Self.dripMaxWidth, ceil(title + body) + 6 + 30)
+        let badge: CGFloat = notification.repeatCount > 1 ? NotificationCardView.badgeWidth : 0
+        return min(Self.dripMaxWidth, ceil(title + body) + 6 + 30 + badge)
     }
 
     /// The island's target size for the current presentation. The view animates
@@ -525,12 +534,41 @@ final class NotchViewModel: ObservableObject {
 
     func enqueue(_ notification: NotchNotification, force: Bool = false) {
         guard force || preferences.notificationsEnabled else { return }
+
+        // The very same card again: count it on the one already showing or waiting.
+        // Only identical text merges, so a different message is never hidden.
+        if let current = currentNotification, !dripIsClosing, !isSwappingNotification,
+           current.isRepeat(of: notification) {
+            currentNotification?.repeatCount += 1
+            // Give the new count a full look.
+            currentTextAt = max(currentTextAt ?? Date(), Date())
+            if dripTextVisible { dripWidth = dripTargetWidth }
+            scheduleNotificationDismissal()
+            return
+        }
+        if let index = pendingNotifications.firstIndex(where: { $0.isRepeat(of: notification) }) {
+            pendingNotifications[index].repeatCount += 1
+            return
+        }
+
         if notification.isTrackChange {
             pendingNotifications.removeAll { $0.isTrackChange }
         }
-        pendingNotifications.append(notification)
+        if notification.priority == .high {
+            // Ahead of every ordinary card, behind earlier important ones.
+            let index = pendingNotifications.firstIndex { $0.priority != .high } ?? pendingNotifications.endIndex
+            pendingNotifications.insert(notification, at: index)
+        } else {
+            pendingNotifications.append(notification)
+        }
+
+        // Something is waiting now, so the card on screen may finish sooner.
+        if currentNotification != nil {
+            scheduleNotificationDismissal()
+            return
+        }
         // One already on its way in will pick the queue up when it is done.
-        guard currentNotification == nil, !isNotificationArriving else { return }
+        guard !isNotificationArriving else { return }
         bringNextNotification()
     }
 
@@ -636,15 +674,73 @@ final class NotchViewModel: ObservableObject {
         recomputePresentation()
         openDrip(for: next.id)
 
+        currentTextAt = Date().addingTimeInterval(0.72)
+        scheduleNotificationDismissal()
+    }
+
+    /// (Re)arms the timer that ends the current card. With others waiting, it ends
+    /// `backlogDwell` after its text appeared; the last one gets its full duration;
+    /// an important one waits for the user.
+    private func scheduleNotificationDismissal() {
+        notificationDismissal?.cancel()
+        notificationDismissal = nil
+        guard let current = currentNotification, let textAt = currentTextAt,
+              !dripIsClosing, !isSwappingNotification,
+              current.priority != .high
+        else { return }
+
+        let full = current.duration ?? preferences.notificationDuration
+        let dwell = pendingNotifications.isEmpty ? full : min(full, Self.backlogDwell)
+        let delay = max(0, textAt.addingTimeInterval(dwell).timeIntervalSinceNow)
+        let id = current.id
+
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.currentNotification?.id == next.id else { return }
-            self.closeDrip(for: next.id) { [weak self] in self?.showNextNotification() }
+            guard let self, self.currentNotification?.id == id,
+                  !self.dripIsClosing, !self.isSwappingNotification
+            else { return }
+            if self.pendingNotifications.isEmpty {
+                self.closeDrip(for: id) { [weak self] in self?.showNextNotification() }
+            } else {
+                self.swapToNextNotification()
+            }
         }
         notificationDismissal = work
-        DispatchQueue.main.asyncAfter(
-            deadline: .now() + (next.duration ?? preferences.notificationDuration) + 0.7,
-            execute: work
-        )
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// The next card takes the current one's place without the island closing and
+    /// dropping again: the text fades, the drop resizes, the new text surfaces.
+    private func swapToNextNotification() {
+        notificationDismissal?.cancel()
+        notificationDismissal = nil
+        guard let current = currentNotification, !pendingNotifications.isEmpty,
+              !dripIsClosing, !isSwappingNotification
+        else { return }
+
+        let next = pendingNotifications.removeFirst()
+        isSwappingNotification = true
+        dripTextVisible = false
+
+        afterDelay(0.22, for: current.id) { [weak self] in
+            guard let self else { return }
+            self.currentNotification = next
+            // The drop beside the island is the card's icon: it takes the new one.
+            if self.bud != nil {
+                self.bud?.symbolName = next.symbolName
+                self.bud?.tint = next.accent
+                self.bud?.image = next.image
+            }
+            self.motion = .drip
+            self.dripIsDown = true
+            self.dripWidth = self.dripTargetWidth
+            self.isSwappingNotification = false
+            self.currentTextAt = Date().addingTimeInterval(0.15)
+            self.afterDelay(0.15, for: next.id) { [weak self] in
+                guard let self, !self.dripIsClosing else { return }
+                self.dripTextVisible = true
+            }
+            self.scheduleNotificationDismissal()
+        }
     }
 
     /// A bead falls and breaks free, then opens sideways, then the text surfaces in it.
@@ -697,9 +793,15 @@ final class NotchViewModel: ObservableObject {
 
     /// Called by the swipe-to-dismiss gesture and by taps on the card.
     func dismissCurrentNotification() {
+        guard !isSwappingNotification else { return }
         notificationDismissal?.cancel()
         guard let current = currentNotification else {
             showNextNotification()
+            return
+        }
+        // Others are waiting: the next one takes its place straight away.
+        if !pendingNotifications.isEmpty, !dripIsClosing {
+            swapToNextNotification()
             return
         }
         // The same careful order as when it times out, so the icon has gone before the

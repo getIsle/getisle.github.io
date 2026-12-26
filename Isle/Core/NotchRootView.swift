@@ -315,6 +315,7 @@ struct NotchRootView: View {
         if let notification = viewModel.currentNotification {
             NotificationCardView(
                 notification: notification,
+                repeatCount: notification.repeatCount,
                 textVisible: viewModel.dripTextVisible,
                 onDismiss: { viewModel.dismissCurrentNotification() }
             )

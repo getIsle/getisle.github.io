@@ -13,6 +13,9 @@ import SwiftUI
 struct NotificationCardView: View {
 
     let notification: NotchNotification
+    /// How many identical cards this one stands for. Passed on its own: the card is
+    /// Equatable by id, so a changed count inside it alone would not redraw the view.
+    var repeatCount: Int = 1
     /// Whether the drop below the strip has opened far enough to hold the text.
     let textVisible: Bool
     let onDismiss: () -> Void
@@ -22,6 +25,9 @@ struct NotificationCardView: View {
 
     /// The text surfaces once the drop below has opened.
     @State private var textProgress: Double = 0
+
+    /// Room the "×N" badge takes beside the text, so the drop opens wide enough.
+    static let badgeWidth: CGFloat = 30
 
     /// Past this much travel we dismiss regardless of speed.
     private let distanceThreshold: CGFloat = 62
@@ -41,6 +47,18 @@ struct NotificationCardView: View {
                         .font(.islandBody)
                         .foregroundStyle(.white.opacity(IslandInk.secondary + 0.05))
                         .textRenderer(SurfacingText(progress: textProgress))
+                    if repeatCount > 1 {
+                        Text("×\(repeatCount)")
+                            .font(.system(size: 10, weight: .bold).monospacedDigit())
+                            .foregroundStyle(.white.opacity(0.9))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(notification.accent.opacity(0.35)))
+                            .fixedSize()
+                            .layoutPriority(2)
+                            .contentTransition(.numericText())
+                            .animation(.snappy, value: repeatCount)
+                    }
                 }
                 .lineLimit(1)
                 .padding(.horizontal, 15)
@@ -55,7 +73,11 @@ struct NotificationCardView: View {
         .gesture(dragGesture)
         .onTapGesture { dismiss() }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(notification.title). \(notification.body)")
+        .accessibilityLabel(
+            repeatCount > 1
+                ? "\(notification.title). \(notification.body). \(repeatCount) times"
+                : "\(notification.title). \(notification.body)"
+        )
         .accessibilityAddTraits(.isButton)
         .onChange(of: textVisible) { _, visible in
             guard visible else { return }

@@ -1,0 +1,59 @@
+#!/bin/sh
+#
+# isle-notify — put a card in the Isle notch without touching keyboard focus.
+#
+# Posts the `com.isle.Isle.notify` distributed notification, so nothing goes
+# through LaunchServices and no app is activated (unlike `open "isle://…"`).
+#
+#   isle-notify --title "Build finished" --body "42 tests passed" \
+#               [--app Xcode] [--symbol hammer.fill] [--accent "#33B86B"] \
+#               [--image /path.png] [--priority high]
+#
+# --priority high: the card jumps the queue and stays until clicked or swiped.
+#
+# Install: copy or symlink it somewhere on your PATH, e.g.
+#   ln -s "$PWD/Packaging/isle-notify" /usr/local/bin/isle-notify
+
+set -eu
+
+usage() {
+    sed -n '3,15p' "$0" | sed 's/^# \{0,1\}//'
+    exit "${1:-0}"
+}
+
+[ $# -eq 0 ] && usage 1
+
+for arg in "$@"; do
+    case "$arg" in
+        -h|--help) usage 0 ;;
+    esac
+done
+
+exec osascript -l JavaScript - "$@" <<'JS'
+ObjC.import('Foundation');
+
+function run(argv) {
+    const allowed = ['title', 'body', 'app', 'symbol', 'accent', 'image', 'priority'];
+    const info = $.NSMutableDictionary.alloc.init;
+    let hasTitle = false;
+    for (let i = 0; i < argv.length; i++) {
+        const flag = argv[i];
+        if (!flag.startsWith('--') || !allowed.includes(flag.slice(2))) {
+            throw new Error('isle-notify: unknown option ' + flag + ' (try --help)');
+        }
+        if (i + 1 >= argv.length) {
+            throw new Error('isle-notify: ' + flag + ' needs a value');
+        }
+        const key = flag.slice(2);
+        const value = argv[++i];
+        if (key === 'title' && value !== '') hasTitle = true;
+        info.setObjectForKey($(value), $(key));
+    }
+    if (!hasTitle) {
+        throw new Error('isle-notify: --title is required');
+    }
+    $.NSDistributedNotificationCenter.defaultCenter
+        .postNotificationNameObjectUserInfoDeliverImmediately(
+            'com.isle.Isle.notify', $(), info, true);
+}
+JS
