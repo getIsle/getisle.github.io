@@ -145,6 +145,14 @@ struct NotchRootView: View {
                     y: 0
                 )
         )
+        // An important card (priority=high) breathes a glow in its colour until it
+        // is dismissed, so it reads as "waiting for you" at a glance.
+        .background {
+            if let color = priorityGlowColor {
+                PriorityPulse(shape: shape, color: color)
+                    .transition(.opacity.animation(.easeOut(duration: 0.35)))
+            }
+        }
         // A plain rectangle, not the silhouette: the path's top edge sits exactly on
         // the screen edge, and a point on a path's boundary can test as outside,
         // which made clicks with the pointer pinned to the top of the screen miss.
@@ -269,6 +277,15 @@ struct NotchRootView: View {
         viewModel.artworkTint ?? preferences.accentColor
     }
 
+    /// The accent of an important card while its text is showing, if any.
+    private var priorityGlowColor: Color? {
+        guard let notification = viewModel.currentNotification,
+              notification.priority == .high,
+              viewModel.dripTextVisible
+        else { return nil }
+        return notification.accent
+    }
+
     /// The colour of the drop on its way out, if any.
     private var eventGlowColor: Color? {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return nil }
@@ -360,5 +377,34 @@ extension AnyTransition {
             )
             .animation(.easeOut(duration: 0.14))
         )
+    }
+}
+
+// MARK: - Priority pulse
+
+/// A soft glow around the island that slowly swells and fades, behind it so only
+/// the bloom shows. Holds steady instead when the user has asked for less motion.
+private struct PriorityPulse: View {
+    let shape: NotchShape
+    let color: Color
+
+    @State private var isBright = false
+
+    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    var body: some View {
+        let bright = reduceMotion || isBright
+        shape
+            .fill(Color.black)
+            .shadow(color: color.opacity(bright ? 0.9 : 0.3), radius: bright ? 20 : 8)
+            .shadow(color: color.opacity(bright ? 0.45 : 0.1), radius: bright ? 34 : 14)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true)) {
+                    isBright = true
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
