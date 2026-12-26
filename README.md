@@ -337,7 +337,7 @@ not write. Those would have to opt in, and they will not.
 
 | URL | Effect |
 |---|---|
-| `isle://notify?title=…&body=…&app=…&symbol=…&accent=%23RRGGBB&image=/path.png&priority=high` | Notification card |
+| `isle://notify?title=…&body=…&app=…&symbol=…&accent=%23RRGGBB&image=/path.png&priority=high&bundle=…` | Notification card |
 | `isle://hud?title=…&subtitle=…&symbol=…&duration=3&accent=%23RRGGBB` | Transient peek HUD |
 | `isle://expand` / `isle://collapse` / `isle://toggle` | Pin, unpin, flip |
 | `isle://demo` / `isle://demo?clear=1` | Fill every widget with sample data, then clear it |
@@ -352,7 +352,9 @@ instead of being shown again; cards with different text are always shown separat
 
 **`priority=high`** (also a `"priority": "high"` key in the distributed notification)
 puts the card ahead of ordinary ones, pulses a glow in its accent colour, and keeps it
-on screen until it is clicked or swiped away, or for at most 1 minute.
+up for 30 s. It steps aside after 2 s when another card arrives, and closes as soon as
+you switch to the app it is about: the one named by `app`, or any bundle ID listed in
+`bundle=com.apple.Terminal,com.example.App`.
 
 ---
 

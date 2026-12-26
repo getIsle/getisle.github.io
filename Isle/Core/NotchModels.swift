@@ -243,6 +243,9 @@ struct NotchNotification: Identifiable, Equatable {
     var priority: Priority
     /// How many identical cards this one stands for; shown as "×N" above 1.
     var repeatCount: Int
+    /// Bundle IDs of the app(s) the card is about. Opening one of them answers an
+    /// important card, so it goes away.
+    var sourceBundleIDs: [String]
 
     enum Priority: Equatable {
         case normal, high
@@ -260,7 +263,8 @@ struct NotchNotification: Identifiable, Equatable {
         duration: Double? = nil,
         isTrackChange: Bool = false,
         priority: Priority = .normal,
-        repeatCount: Int = 1
+        repeatCount: Int = 1,
+        sourceBundleIDs: [String] = []
     ) {
         self.id = id
         self.title = title
@@ -274,6 +278,7 @@ struct NotchNotification: Identifiable, Equatable {
         self.isTrackChange = isTrackChange
         self.priority = priority
         self.repeatCount = repeatCount
+        self.sourceBundleIDs = sourceBundleIDs
     }
 
     /// Same sender and the same words: a repeat, so it is counted rather than shown again.

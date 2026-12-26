@@ -7,9 +7,11 @@
 #
 #   isle-notify --title "Build finished" --body "42 tests passed" \
 #               [--app Xcode] [--symbol hammer.fill] [--accent "#33B86B"] \
-#               [--image /path.png] [--priority high]
+#               [--image /path.png] [--priority high] [--bundle com.apple.Terminal]
 #
-# --priority high: the card jumps the queue and stays until clicked or swiped.
+# --priority high: the card jumps the queue, glows, and stays up to 30 s; it
+#   steps aside when another card arrives, and closes when you open an app
+#   named by --bundle (comma-separated bundle IDs) or by --app.
 #
 # Install: copy or symlink it somewhere on your PATH, e.g.
 #   ln -s "$PWD/Packaging/isle-notify" /usr/local/bin/isle-notify
@@ -33,7 +35,7 @@ exec osascript -l JavaScript - "$@" <<'JS'
 ObjC.import('Foundation');
 
 function run(argv) {
-    const allowed = ['title', 'body', 'app', 'symbol', 'accent', 'image', 'priority'];
+    const allowed = ['title', 'body', 'app', 'symbol', 'accent', 'image', 'priority', 'bundle'];
     const info = $.NSMutableDictionary.alloc.init;
     let hasTitle = false;
     for (let i = 0; i < argv.length; i++) {

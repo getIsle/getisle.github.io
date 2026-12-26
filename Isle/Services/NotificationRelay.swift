@@ -48,6 +48,7 @@ final class NotificationRelay: NSObject {
     private let preferences: Preferences
 
     private var didRequestAuthorization = false
+    private var appActivationObserver: NSObjectProtocol?
 
     init(viewModel: NotchViewModel, preferences: Preferences) {
         self.viewModel = viewModel
@@ -68,10 +69,30 @@ final class NotificationRelay: NSObject {
 
         UNUserNotificationCenter.current().delegate = self
         requestAuthorizationIfNeeded()
+
+        // Opening the app an important card is about answers it.
+        appActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let bundleID = app?.bundleIdentifier
+            let name = app?.localizedName
+            MainActor.assumeIsolated {
+                guard let self, let closed = self.viewModel?.appDidActivate(bundleID: bundleID, name: name),
+                      closed > 0 else { return }
+                self.log.info("Opened \(name ?? bundleID ?? "app", privacy: .public): closed \(closed) important card(s)")
+            }
+        }
     }
 
     func stop() {
         DistributedNotificationCenter.default().removeObserver(self)
+        if let appActivationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(appActivationObserver)
+        }
+        appActivationObserver = nil
     }
 
     private func requestAuthorizationIfNeeded() {
@@ -95,7 +116,7 @@ final class NotificationRelay: NSObject {
 
     /// Supported URLs — the scriptable surface of Isle:
     ///
-    ///   isle://notify?title=…&body=…&app=…&symbol=…&accent=%23FF8800&image=/path.png&priority=high
+    ///   isle://notify?title=…&body=…&app=…&symbol=…&accent=%23FF8800&image=/path.png&priority=high&bundle=com.apple.Terminal
     ///   isle://hud?title=…&subtitle=…&symbol=…&accent=%23FF8800
     ///   isle://expand        — pin the island open
     ///   isle://collapse      — unpin and close it
@@ -121,7 +142,8 @@ final class NotificationRelay: NSObject {
                 symbol: values["symbol"] ?? values["icon"],
                 accentHex: values["accent"],
                 imagePath: values["image"],
-                priority: Self.priority(values["priority"])
+                priority: Self.priority(values["priority"]),
+                sourceBundleIDs: Self.bundleIDs(values["bundle"])
             )
 
         case "hud", "peek":
@@ -200,7 +222,8 @@ final class NotificationRelay: NSObject {
             symbol: string("symbol") ?? string("icon"),
             accentHex: string("accent"),
             imagePath: string("image"),
-            priority: Self.priority(string("priority"))
+            priority: Self.priority(string("priority")),
+            sourceBundleIDs: Self.bundleIDs(string("bundle"))
         )
     }
 
@@ -223,6 +246,13 @@ final class NotificationRelay: NSObject {
 
     // MARK: - Rendering
 
+    /// `bundle=com.apple.Terminal,com.example.App`: the apps a card is about.
+    private static func bundleIDs(_ value: String?) -> [String] {
+        (value ?? "").split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+    }
+
     /// `priority=high` (or `important`, `1`, `true`): the card jumps the queue and
     /// stays until clicked or swiped away. Anything else is an ordinary card.
     private static func priority(_ value: String?) -> NotchNotification.Priority {
@@ -239,7 +269,8 @@ final class NotificationRelay: NSObject {
         symbol: String?,
         accentHex: String?,
         imagePath: String?,
-        priority: NotchNotification.Priority = .normal
+        priority: NotchNotification.Priority = .normal,
+        sourceBundleIDs: [String] = []
     ) {
         var image: NSImage?
         if let imagePath, !imagePath.isEmpty {
@@ -255,7 +286,8 @@ final class NotificationRelay: NSObject {
             symbolName: symbol?.isEmpty == false ? symbol! : "bell.fill",
             image: image,
             accent: accent,
-            priority: priority
+            priority: priority,
+            sourceBundleIDs: sourceBundleIDs
         )
 
         log.info("Presenting notch card: \(title, privacy: .public)")

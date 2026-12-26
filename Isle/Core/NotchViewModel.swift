@@ -161,9 +161,9 @@ final class NotchViewModel: ObservableObject {
     private var isSwappingNotification = false
     /// While others are waiting, a card stays this long once readable, not the full duration.
     private static let backlogDwell: TimeInterval = 2.0
-    /// An important card waits for the user, but not forever: if it is still up after
-    /// this long, nobody is coming, and it shouldn't hold back the cards behind it.
-    private static let priorityTimeout: TimeInterval = 60
+    /// An important card stays longer than an ordinary one, but not for long: if the
+    /// user hasn't seen it by then, the notch shouldn't keep nagging.
+    private static let priorityTimeout: TimeInterval = 30
     private var ticker: Timer?
 
     private let preferences: Preferences
@@ -683,7 +683,7 @@ final class NotchViewModel: ObservableObject {
 
     /// (Re)arms the timer that ends the current card. With others waiting, it ends
     /// `backlogDwell` after its text appeared; the last one gets its full duration;
-    /// an important one waits for the user, up to `priorityTimeout`.
+    /// an important one alone stays `priorityTimeout`.
     private func scheduleNotificationDismissal() {
         notificationDismissal?.cancel()
         notificationDismissal = nil
@@ -691,14 +691,9 @@ final class NotchViewModel: ObservableObject {
               !dripIsClosing, !isSwappingNotification
         else { return }
 
-        let dwell: TimeInterval
-        if current.priority == .high {
-            // Never cut short by cards waiting behind it.
-            dwell = current.duration ?? Self.priorityTimeout
-        } else {
-            let full = current.duration ?? preferences.notificationDuration
-            dwell = pendingNotifications.isEmpty ? full : min(full, Self.backlogDwell)
-        }
+        let full = current.duration
+            ?? (current.priority == .high ? Self.priorityTimeout : preferences.notificationDuration)
+        let dwell = pendingNotifications.isEmpty ? full : min(full, Self.backlogDwell)
         let delay = max(0, textAt.addingTimeInterval(dwell).timeIntervalSinceNow)
         let id = current.id
 
@@ -797,6 +792,31 @@ final class NotchViewModel: ObservableObject {
             guard self?.currentNotification?.id == id else { return }
             block()
         }
+    }
+
+    /// The user switched to an app. Important cards about it have been answered:
+    /// the one showing goes away, and any waiting are dropped.
+    /// Returns how many important cards it closed or dropped.
+    @discardableResult
+    func appDidActivate(bundleID: String?, name: String?) -> Int {
+        func isAbout(_ card: NotchNotification) -> Bool {
+            guard card.priority == .high else { return false }
+            if let bundleID, card.sourceBundleIDs.contains(bundleID) { return true }
+            if let name, let appName = card.appName,
+               appName.caseInsensitiveCompare(name) == .orderedSame { return true }
+            return false
+        }
+        let waiting = pendingNotifications.count
+        pendingNotifications.removeAll(where: isAbout)
+        var closed = waiting - pendingNotifications.count
+        if let current = currentNotification, isAbout(current), !dripIsClosing, !isSwappingNotification {
+            dismissCurrentNotification()
+            closed += 1
+        } else if currentNotification != nil {
+            // Fewer waiting may mean the one showing can stay its full time again.
+            scheduleNotificationDismissal()
+        }
+        return closed
     }
 
     /// Called by the swipe-to-dismiss gesture and by taps on the card.
